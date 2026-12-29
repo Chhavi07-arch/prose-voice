@@ -1,0 +1,40 @@
+# Prose Voice
+
+A focused, local macOS alternative for hearing Claude Code's completed answers. It skips common code and command forms and reads remaining prose with the built-in `say` command. It is not the first speech plugin, and its filter is heuristic, not a guarantee. No model downloads, API keys, or Python packages are needed.
+
+## Install
+
+Requires macOS, Python 3.9+ and Claude Code with plugin support. In Claude Code, run:
+
+```text
+/plugin marketplace add Chhavi07-arch/prose-voice
+/plugin install prose-voice@prose-voice-local
+```
+
+Restart Claude Code. Narration is enabled by default. Alternatively launch a temporary session with `claude --plugin-dir /absolute/path/to/prose-voice`. To uninstall use `/plugin uninstall prose-voice@prose-voice-local` and optionally `/plugin marketplace remove prose-voice-local`. Restart afterward. To remove saved preferences after stopping playback, delete `~/.prose-voice`.
+
+## Controls
+
+For terminal controls, first clone this repository locally. Run these in Terminal, replacing the path with the cloned project location (not in Claude Code's prompt):
+
+```sh
+python3 /absolute/path/to/prose-voice/src/prose_voice.py status
+python3 /absolute/path/to/prose-voice/src/prose_voice.py off
+python3 /absolute/path/to/prose-voice/src/prose_voice.py on
+python3 /absolute/path/to/prose-voice/src/prose_voice.py stop
+python3 /absolute/path/to/prose-voice/src/prose_voice.py voices
+python3 /absolute/path/to/prose-voice/src/prose_voice.py voice "Samantha"
+python3 /absolute/path/to/prose-voice/src/prose_voice.py rate 190
+```
+
+`stop` cancels current and queued speech without disabling future answers. `off` also disables future narration. Rates range from 80 to 400 words per minute. The default is Samantha when installed, otherwise the system default voice; voice quality is subjective and depends on installed macOS voices. In System Settings → Accessibility → Spoken Content → System voice → Manage Voices, download a preferred voice, then select its exact name via `voices` and `voice` above. Voice downloads are handled by macOS.
+
+## Behavior and privacy
+
+The asynchronous Stop hook reads `last_assistant_message`, not tool output or intermediate commentary. It strips fenced and indented code, inline code, many command lines, URLs, and Markdown formatting. Plain text commands and prose are inherently ambiguous: some code may be spoken or prose omitted. Avoid displaying sensitive text where others can hear it. Speech stays local and text is passed to `say` over stdin, not command-line arguments. Preferences and a local control socket live in `~/.prose-voice`; response text is not written there or intentionally logged. Other plugins and macOS itself have independent privacy behavior.
+
+New speech interrupts this project's own playback; stop/off do not kill unrelated `say` processes. If there is no audio, verify system volume, `python3 --version`, installed voices, and `/usr/bin/say 'Test'`; check status and restart Claude Code after installation. Hook errors are intentionally silent. Very long responses are capped at 12,000 characters. The plugin targets macOS only.
+
+## Development
+
+Run `python3 -m unittest discover -s tests -v` and `claude plugin validate .`. For a demo, enable the plugin, ask for prose with a fenced code example, and verify only the prose is spoken; record audio or screenshots only with permission. Related projects include [Claude Code Narrator](https://github.com/shreyas-s-rao/claude-code-narrator) and [claude-voice](https://github.com/Null-Phnix/claude-voice). Documentation includes [Claude Code hooks](https://code.claude.com/docs/en/hooks) and [Claude Code plugins](https://code.claude.com/docs/en/plugins); this is a small alternative in an existing ecosystem.

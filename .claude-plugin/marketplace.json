@@ -1,0 +1,17 @@
+{
+  "name": "prose-voice-local",
+  "owner": {
+    "name": "Chhavi"
+  },
+  "plugins": [
+    {
+      "name": "prose-voice",
+      "source": "./",
+      "description": "Local macOS speech for completed responses.",
+      "version": "1.0.0"
+    }
+  ],
+  "metadata": {
+    "description": "A lightweight local prose narration plugin."
+  }
+}
