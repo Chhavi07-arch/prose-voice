@@ -33,7 +33,11 @@ python3 /absolute/path/to/prose-voice/src/prose_voice.py rate 190
 
 The asynchronous Stop hook reads `last_assistant_message`, not tool output or intermediate commentary. It strips fenced and indented code, inline code, many command lines, URLs, and Markdown formatting. Plain text commands and prose are inherently ambiguous: some code may be spoken or prose omitted. Avoid displaying sensitive text where others can hear it. Speech stays local and text is passed to `say` over stdin, not command-line arguments. Preferences and a local control socket live in `~/.prose-voice`; response text is not written there or intentionally logged. Other plugins and macOS itself have independent privacy behavior.
 
-New speech interrupts this project's own playback; stop/off do not kill unrelated `say` processes. If there is no audio, verify system volume, `python3 --version`, installed voices, and `/usr/bin/say 'Test'`; check status and restart Claude Code after installation. Hook errors are intentionally silent. Very long responses are capped at 12,000 characters. The plugin targets macOS only.
+Playback is serialized: responses wait their turn rather than interrupting one another. Pending response text stays in memory rather than being persisted to the state directory. `stop` cancels current and pending speech; `off` does the same and disables future narration until `on` is used. Neither command kills unrelated `say` processes.
+
+`status` shows the saved enabled, voice, and rate settings and a `last_event` diagnostic, such as `queued`, `playing`, `completed`, or `backend_failed`. It is the most recently recorded event, not a live queue or playback guarantee; concurrent workers may update it. The local `status.json` stores only a fixed event code, not response text, exception messages, or paths. Preferences and text-free queue/control files also remain locally in `~/.prose-voice`.
+
+If there is no audio, check `status`, system volume, `python3 --version`, installed voices, and `/usr/bin/say 'Test'`. Hook errors are intentionally silent. Restart Claude Code to reload the plugin after installation or changes to the installed plugin; controls and saved preferences do not require a restart. Very long responses are capped at 12,000 characters. The plugin targets macOS only.
 
 ## Development
 
