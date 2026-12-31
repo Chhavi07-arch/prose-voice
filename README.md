@@ -31,7 +31,7 @@ python3 /absolute/path/to/prose-voice/src/prose_voice.py rate 190
 
 ## Controller
 
-For buttons instead of commands, double-click `Prose Voice Controller.command` in the cloned folder (or run `python3 src/controller.py`). A small always-on-top window offers:
+For buttons instead of commands, double-click `Prose Voice Controller.command` in the cloned folder (or run `python3 src/controller.py`). A small always-on-top window that follows you across desktop Spaces offers:
 
 - **Stop**: cancel the current and queued speech. **Pause / Resume**: suspend and continue the current sentence mid-way.
 - **Narration On / Off**: toggle automatic reading of new answers; Off also stops playback.

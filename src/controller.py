@@ -55,6 +55,17 @@ def build_actions():
             'status': pv.read_status}
 
 
+def apply_mac_window_style(root):
+    """Make the panel a floating utility window that shows on every desktop Space
+    and above full-screen apps. Silently skipped on non-macOS Tk builds."""
+    try:
+        root.tk.call('::tk::unsupported::MacWindowStyle', 'style', root, 'utility',
+                     'closeBox collapseBox canJoinAllSpaces')
+        return True
+    except Exception:
+        return False
+
+
 def main():
     import tkinter as tk
     from tkinter import ttk
@@ -67,6 +78,7 @@ def main():
         root.attributes('-topmost', True)
     except tk.TclError:
         pass
+    apply_mac_window_style(root)
     root.configure(padx=12, pady=10)
 
     status_var = tk.StringVar(value='Starting…')
