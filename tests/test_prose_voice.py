@@ -197,4 +197,71 @@ class ControlTests(unittest.TestCase):
         with mock.patch.object(pv.os, 'kill', create=True) as kill:
             pv.send_stop(); kill.assert_not_called()
 
+    def test_pause_and_resume_signal_only_own_child(self):
+        import signal
+        started = threading.Event(); finished = threading.Event(); signals = []
+        class FakeProcess:
+            returncode = None
+            def poll(self): return self.returncode
+            def send_signal(self, sig): signals.append(sig)
+            def terminate(self): self.returncode = -15; finished.set()
+            def communicate(self, data):
+                started.set()
+                if not finished.wait(5): raise RuntimeError('not finished')
+                self.returncode = self.returncode if self.returncode is not None else 0
+        with mock.patch.object(pv, 'voices', return_value=[]), \
+             mock.patch.object(pv.subprocess, 'Popen', return_value=FakeProcess()):
+            worker = threading.Thread(target=pv.play, args=('Private.', pv.current_generation()))
+            worker.start()
+            try:
+                self.assertTrue(started.wait(3))
+                deadline = time.time() + 3
+                while not (pv.STATE / 'playback.sock').exists() and time.time() < deadline: time.sleep(0.02)
+                self.assertTrue(pv.send_control('pause'))
+                deadline = time.time() + 3
+                while time.time() < deadline and json.loads((pv.STATE / 'status.json').read_text())['event'] != 'paused': time.sleep(0.02)
+                self.assertEqual(json.loads((pv.STATE / 'status.json').read_text())['event'], 'paused')
+                self.assertTrue(pv.send_control('resume'))
+                deadline = time.time() + 3
+                while time.time() < deadline and json.loads((pv.STATE / 'status.json').read_text())['event'] != 'playing': time.sleep(0.02)
+                self.assertEqual(json.loads((pv.STATE / 'status.json').read_text())['event'], 'playing')
+                self.assertEqual(signals, [signal.SIGSTOP, signal.SIGCONT])
+            finally:
+                finished.set(); worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(pv.send_control('bogus'))
+
+    def test_speak_clipboard_filters_and_uses_stdin(self):
+        clip = 'Spoken sentence here.\n```sh\nrm -rf secret-code\n```\n'
+        fake = mock.MagicMock(); fake.stdout = clip.encode()
+        worker = mock.MagicMock()
+        with mock.patch.object(pv.subprocess, 'run', return_value=fake), \
+             mock.patch.object(pv.subprocess, 'Popen', return_value=worker) as popen:
+            pv.save_config({'enabled': False})
+            self.assertTrue(pv.speak_clipboard())
+        popen.assert_called_once()
+        self.assertNotIn('Spoken sentence', repr(popen.call_args))
+        payload = worker.stdin.write.call_args[0][0].decode()
+        self.assertIn('Spoken sentence here.', payload)
+        self.assertNotIn('secret-code', payload)
+
+    def test_speak_clipboard_empty_is_silent(self):
+        fake = mock.MagicMock(); fake.stdout = b'```\ncode only\n```'
+        with mock.patch.object(pv.subprocess, 'run', return_value=fake), \
+             mock.patch.object(pv.subprocess, 'Popen') as popen:
+            self.assertFalse(pv.speak_clipboard())
+        popen.assert_not_called()
+
+    def test_controller_actions_without_display(self):
+        spec = importlib.util.spec_from_file_location('controller', Path(__file__).resolve().parents[1] / 'src/controller.py')
+        controller = importlib.util.module_from_spec(spec); spec.loader.exec_module(controller)
+        controller.pv.STATE = pv.STATE
+        actions = controller.build_actions()
+        actions['set_rate'](999); self.assertEqual(pv.config()['rate'], 400)
+        actions['set_voice']('Samantha'); self.assertEqual(pv.config()['voice'], 'Samantha')
+        with mock.patch.object(controller.pv, 'send_control') as send:
+            actions['set_enabled'](False)
+        self.assertFalse(pv.config()['enabled']); send.assert_called_with('stop')
+        self.assertEqual(actions['status']()['enabled'], False)
+
 if __name__ == '__main__': unittest.main()

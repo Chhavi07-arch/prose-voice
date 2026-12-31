@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -92,14 +93,22 @@ def next_generation():
         return token
 
 
-def send_stop():
+def send_control(command):
+    """Send stop, pause or resume to the worker that currently owns playback."""
+    if command not in ('stop', 'pause', 'resume'):
+        return False
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(0.5)
             client.connect(str(state_dir() / 'playback.sock'))
-            client.sendall(b'stop')
+            client.sendall(command.encode('ascii'))
+        return True
     except OSError:
-        pass
+        return False
+
+
+def send_stop():
+    send_control('stop')
 
 
 def voices():
@@ -113,7 +122,7 @@ def voices():
 def diagnostic(code):
     # Fixed codes only: never persist response text, exception messages or paths.
     allowed = {'hook_received', 'skipped', 'disabled', 'worker_started',
-               'queued', 'playing', 'completed', 'cancelled', 'backend_failed',
+               'queued', 'playing', 'paused', 'completed', 'cancelled', 'backend_failed',
                'worker_failed', 'invalid_event'}
     if code not in allowed:
         return
@@ -192,20 +201,37 @@ def play(text, generation):
         proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         done = threading.Event()
         cancelled = threading.Event()
+        paused = threading.Event()
         def listen():
             while not done.is_set():
                 try:
                     conn, _ = server.accept()
                     with conn:
                         conn.settimeout(0.5)
-                        if conn.recv(16) == b'stop' and proc.poll() is None:
+                        command = conn.recv(16)
+                        if proc.poll() is not None:
+                            pass
+                        elif command == b'stop':
                             cancelled.set()
+                            if paused.is_set():
+                                proc.send_signal(signal.SIGCONT)
                             proc.terminate()
+                        elif command == b'pause' and not paused.is_set():
+                            # Only this worker's own say child is ever signalled.
+                            proc.send_signal(signal.SIGSTOP)
+                            paused.set()
+                            diagnostic('paused')
+                        elif command == b'resume' and paused.is_set():
+                            proc.send_signal(signal.SIGCONT)
+                            paused.clear()
+                            diagnostic('playing')
                 except (OSError, socket.timeout):
                     pass
                 # Covers stop arriving between the last check and socket setup.
                 if current_generation() != generation and proc.poll() is None:
                     cancelled.set()
+                    if paused.is_set():
+                        proc.send_signal(signal.SIGCONT)
                     proc.terminate()
         thread = threading.Thread(target=listen, daemon=True)
         thread.start()
@@ -229,6 +255,16 @@ def play(text, generation):
                 ticket.close()
 
 
+def start_worker(text):
+    """Queue already-filtered text in a detached worker. Text travels over stdin only."""
+    generation = current_generation()
+    worker = subprocess.Popen([sys.executable, os.path.abspath(__file__), '_play', generation], stdin=subprocess.PIPE,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    worker.stdin.write(text.encode('utf-8'))
+    worker.stdin.close()
+    diagnostic('worker_started')
+
+
 def hook():
     try:
         event = json.load(sys.stdin)
@@ -240,21 +276,51 @@ def hook():
             diagnostic('skipped'); return
         if config().get('enabled', True) is False:
             diagnostic('disabled'); return
-        generation = current_generation()
-        worker = subprocess.Popen([sys.executable, os.path.abspath(__file__), '_play', generation], stdin=subprocess.PIPE,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        worker.stdin.write(text.encode('utf-8'))
-        worker.stdin.close()
-        diagnostic('worker_started')
+        start_worker(text)
     except (ValueError, TypeError):
         diagnostic('invalid_event')
     except (OSError, subprocess.SubprocessError):
         diagnostic('worker_failed')
 
 
+def speak(text):
+    """Speak arbitrary text through the same filter and queue. Ignores the on/off switch
+    because it is an explicit user action; stop still cancels it."""
+    filtered = extract(text)
+    if not filtered:
+        diagnostic('skipped'); return False
+    try:
+        start_worker(filtered)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        diagnostic('worker_failed'); return False
+
+
+def clipboard_text():
+    try:
+        result = subprocess.run(['/usr/bin/pbpaste'], capture_output=True, timeout=5, check=False)
+        return result.stdout.decode('utf-8', errors='replace')[:MAX_CHARS]
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def speak_clipboard():
+    return speak(clipboard_text())
+
+
+def read_status():
+    data = config()
+    try:
+        last_event = json.loads((state_dir() / 'status.json').read_text()).get('event', 'none')
+    except (OSError, ValueError, AttributeError):
+        last_event = 'none'
+    return {'enabled': data.get('enabled', True), 'voice': data.get('voice', 'Samantha if installed, otherwise macOS default'),
+            'rate': data.get('rate', 190), 'last_event': last_event}
+
+
 def main():
     parser = argparse.ArgumentParser(description='Control local prose speech')
-    parser.add_argument('action', choices=['hook', '_play', 'on', 'off', 'stop', 'voice', 'rate', 'status', 'voices'])
+    parser.add_argument('action', choices=['hook', '_play', 'on', 'off', 'stop', 'pause', 'resume', 'speak-clipboard', 'controller', 'voice', 'rate', 'status', 'voices'])
     parser.add_argument('value', nargs='?')
     args = parser.parse_args()
     if args.action == 'hook':
@@ -263,6 +329,13 @@ def main():
         play(sys.stdin.read(MAX_CHARS), args.value); return
     if args.action == 'stop':
         next_generation(); send_stop(); return
+    if args.action in ('pause', 'resume'):
+        send_control(args.action); return
+    if args.action == 'speak-clipboard':
+        sys.exit(0 if speak_clipboard() else 1)
+    if args.action == 'controller':
+        import runpy
+        runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'controller.py'), run_name='__main__'); return
     if args.action == 'voices':
         print('\n'.join(voices())); return
     data = config()
@@ -280,12 +353,7 @@ def main():
         if not 80 <= value <= 400: parser.error('rate must be from 80 to 400')
         data['rate'] = value; save_config(data)
     else:
-        
-        try:
-            last_event = json.loads((state_dir() / 'status.json').read_text()).get('event', 'none')
-        except (OSError, ValueError, AttributeError):
-            last_event = 'none'
-        print(json.dumps({'enabled': data.get('enabled', True), 'voice': data.get('voice', 'Samantha if installed, otherwise macOS default'), 'rate': data.get('rate', 190), 'last_event': last_event}, indent=2))
+        print(json.dumps(read_status(), indent=2))
 
 
 if __name__ == '__main__':

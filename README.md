@@ -29,6 +29,17 @@ python3 /absolute/path/to/prose-voice/src/prose_voice.py rate 190
 
 `stop` cancels current and queued speech without disabling future answers. `off` also disables future narration. Rates range from 80 to 400 words per minute. The default is Samantha when installed, otherwise the system default voice; voice quality is subjective and depends on installed macOS voices. In System Settings → Accessibility → Spoken Content → System voice → Manage Voices, download a preferred voice, then select its exact name via `voices` and `voice` above. Voice downloads are handled by macOS.
 
+## Controller
+
+For buttons instead of commands, double-click `Prose Voice Controller.command` in the cloned folder (or run `python3 src/controller.py`). A small always-on-top window offers:
+
+- **Stop**: cancel the current and queued speech. **Pause / Resume**: suspend and continue the current sentence mid-way.
+- **Narration On / Off**: toggle automatic reading of new answers; Off also stops playback.
+- **Speak clipboard**: copy any text, including a paragraph already on screen, and hear it. The same code filter applies, and it works even when narration is Off.
+- Voice picker and speed slider, saved immediately. Shortcuts while the window is focused: Space pauses or resumes, Esc stops, ⌘⇧V speaks the clipboard.
+
+The controller talks to the same local state directory as the plugin, so it needs no plugin reload. Pause uses SIGSTOP on the worker's own `say` process only. The same actions are available as `pause`, `resume`, and `speak-clipboard` commands.
+
 ## Behavior and privacy
 
 The asynchronous Stop hook reads `last_assistant_message`, not tool output or intermediate commentary. It strips fenced and indented code, inline code, many command lines, URLs, and Markdown formatting. Plain text commands and prose are inherently ambiguous: some code may be spoken or prose omitted. Avoid displaying sensitive text where others can hear it. Speech stays local and text is passed to `say` over stdin, not command-line arguments. Preferences and a local control socket live in `~/.prose-voice`; response text is not written there or intentionally logged. Other plugins and macOS itself have independent privacy behavior.

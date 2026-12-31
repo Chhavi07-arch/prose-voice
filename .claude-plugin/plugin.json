@@ -1,1 +1,9 @@
-{"name":"prose-voice","version":"1.1.0","description":"Read completed responses aloud, filtering code and commands on macOS.","author":{"name":"Chhavi"},"license":"MIT"}
+{
+  "name": "prose-voice",
+  "version": "1.2.0",
+  "description": "Read completed responses aloud, filtering code and commands on macOS.",
+  "author": {
+    "name": "Chhavi"
+  },
+  "license": "MIT"
+}
